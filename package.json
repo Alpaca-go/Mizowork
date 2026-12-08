@@ -1,0 +1,41 @@
+{
+  "name": "mizowork",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mizowork（妙作）— 面向商业空间与品牌设计师的本地优先视觉分析与受控生图工作台",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "node ./scripts/dev.mjs",
+    "lan": "node ./scripts/lan.mjs",
+    "start": "tsx ./server/index.ts",
+    "server": "tsx watch ./server/index.ts",
+    "web": "vite --config ./web/vite.config.ts",
+    "build": "vite build --config ./web/vite.config.ts",
+    "typecheck": "tsc --noEmit -p ./tsconfig.json && tsc --noEmit -p ./web/tsconfig.json",
+    "test": "tsx --test tests/core/*.test.ts",
+    "smoke": "tsx --test tests/smoke/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run smoke && npm run build"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.4",
+    "hono": "^4.7.10",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "sharp": "^0.34.2",
+    "zod": "^3.25.32",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.29",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.5.1",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
