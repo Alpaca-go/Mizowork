@@ -19,9 +19,9 @@ export const registerAnalysisRoutes: RouteRegistrar = (app, deps) => {
     const { provider, profile } = deps.getAnalysisProvider(body.profileId);
 
     const assets = deps.db.listAssets(projectId);
-    const sourceImages = assets.filter(
-      (a) => a.role === 'analysis_source' && a.mimeType.startsWith('image/'),
-    );
+    const sourceImages = assets
+      .filter((a) => a.role === 'analysis_source' && a.mimeType.startsWith('image/'))
+      .sort((a, b) => a.originalName.localeCompare(b.originalName, 'zh-CN', { numeric: true }));
     if (sourceImages.length === 0) {
       return c.json(
         { error: 'NO_ANALYSIS_IMAGES', message: '请先上传至少 1 张分析素材图片（Logo 和 IP 原画不作为分析素材）' },
@@ -182,7 +182,8 @@ export const registerAnalysisRoutes: RouteRegistrar = (app, deps) => {
     if (!project) return c.json({ error: 'PROJECT_NOT_FOUND' }, 404);
 
     const schema = z.object({
-      assetIds: z.array(z.string().min(1)).min(1).max(3),
+      assetIds: z.array(z.string().min(1)).max(3).default([]),
+      atlasImageIds: z.array(z.string().min(1)).max(3).default([]),
       userNote: z.string().max(2000).optional(),
       profileId: z.string().optional(),
     });
@@ -192,8 +193,30 @@ export const registerAnalysisRoutes: RouteRegistrar = (app, deps) => {
     const refAssets = parsed.assetIds
       .map((id) => deps.db.getAsset(id))
       .filter((a): a is NonNullable<typeof a> => Boolean(a && a.projectId === projectId && a.mimeType.startsWith('image/')));
-    if (refAssets.length === 0) {
-      return c.json({ error: 'REFERENCE_IMAGES_REQUIRED', message: '请选择 1~3 张有效的意向参考图' }, 400);
+    const refAtlasImages = parsed.atlasImageIds
+      .map((id) => deps.db.getAtlasImage(id))
+      .filter((img): img is NonNullable<typeof img> => Boolean(img && img.mimeType.startsWith('image/')));
+
+    const combinedRefs: Array<
+      | { kind: 'asset'; sha256: string; name: string; read: () => Promise<Buffer> }
+      | { kind: 'atlas'; sha256: string; name: string; read: () => Promise<Buffer> }
+    > = [
+      ...refAssets.map((asset) => ({
+        kind: 'asset' as const,
+        sha256: asset.sha256,
+        name: asset.originalName,
+        read: () => deps.storage.readProjectFile(projectId, asset.relativePath),
+      })),
+      ...refAtlasImages.map((img) => ({
+        kind: 'atlas' as const,
+        sha256: img.sha256,
+        name: img.originalName,
+        read: () => deps.storage.readAtlasFile(img.atlasId, img.relativePath),
+      })),
+    ].slice(0, 3);
+
+    if (combinedRefs.length === 0) {
+      return c.json({ error: 'REFERENCE_IMAGES_REQUIRED', message: '请选择 1~3 张有效的意向参考图（项目空间参考或图集图片）' }, 400);
     }
 
     const analysis = deps.db.createAnalysis({
@@ -201,7 +224,7 @@ export const registerAnalysisRoutes: RouteRegistrar = (app, deps) => {
       mode: 'reference_reverse',
       provider: profile.provider,
       model: profile.modelId,
-      inputFingerprint: sha256Buffer(Buffer.from(refAssets.map((a) => a.sha256).join(','))),
+      inputFingerprint: sha256Buffer(Buffer.from(combinedRefs.map((a) => a.sha256).join(','))),
     });
     const controller = new AbortController();
     deps.activeAborts.set(analysis.id, controller);
@@ -215,10 +238,10 @@ export const registerAnalysisRoutes: RouteRegistrar = (app, deps) => {
 
     try {
       const prepared = await Promise.all(
-        refAssets.map(async (asset) => {
-          const buf = await deps.storage.readProjectFile(projectId, asset.relativePath);
+        combinedRefs.map(async (ref) => {
+          const buf = await ref.read();
           const ready = await prepareImageForModel(buf, 1440);
-          return { ...ready, label: asset.originalName };
+          return { ...ready, label: ref.name };
         }),
       );
       const { title, spec, durationMs } = await reverseReferenceToSpec({

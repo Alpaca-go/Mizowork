@@ -4,7 +4,7 @@ import type { AssetRecord, AssetRole, ProjectFacts } from '@core/types/index';
 import { api, fileUrls, type ProjectBundle, type ProjectSummary } from '../../api/client';
 
 const BRAND_SLOTS: Array<{ role: 'brand_logo' | 'brand_ip'; label: string; hint: string }> = [
-  { role: 'brand_logo', label: '品牌原始 Logo', hint: '不进入分析，用于图内还原或预留' },
+  { role: 'brand_logo', label: '品牌原始 Logo', hint: '请传裁切干净的净 Logo 图，勿传整页 PPT' },
   { role: 'brand_ip', label: '品牌 IP / 吉祥物原画', hint: '走参考图 3D 空间化融合' },
 ];
 

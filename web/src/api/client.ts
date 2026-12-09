@@ -193,10 +193,13 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ directionId }) },
     ),
 
-  reverseDirection: (projectId: string, assetIds: string[], userNote: string) =>
+  reverseDirection: (
+    projectId: string,
+    payload: { assetIds?: string[]; atlasImageIds?: string[]; userNote: string },
+  ) =>
     requestJson<{ analysis: AnalysisRecord; spec: DesignSpecRecord }>(
       `/api/projects/${encodeURIComponent(projectId)}/reverse-direction`,
-      { method: 'POST', body: JSON.stringify({ assetIds, userNote }) },
+      { method: 'POST', body: JSON.stringify(payload) },
     ),
 
   updateSpec: (projectId: string, specId: string, patch: { title?: string; spec?: DesignSpec }) =>
@@ -221,6 +224,7 @@ export const api = {
       extraInstruction?: string;
       atlasIds?: string[];
       useLlm?: boolean;
+      imageProfileId?: string;
       targetLanguage?: 'zh' | 'en';
       currentPrompt?: string;
       currentNegativePrompt?: string;
@@ -246,9 +250,11 @@ export const api = {
       finalPrompt: string;
       negativePrompt: string;
       spaceReferenceAssetId?: string | null;
+      spaceReferenceAtlasImageId?: string | null;
       ipAssetId?: string | null;
       logoAssetId?: string | null;
       atlasIds?: string[];
+      profileId?: string;
     },
   ) =>
     requestJson<{ generation: GenerationRecord; warnings: string[] }>(

@@ -8,15 +8,17 @@ import {
 } from '../../core/director/index.ts';
 import { assertInside, detectFileSignature, sanitizeOriginalName } from '../../core/intake/mime.ts';
 import { prepareAnalysisImages, prepareReferenceImageForModel } from '../../core/intake/prepare.ts';
-import { resolveSeedreamSize } from '../../core/providers/image-seedream.ts';
+import { formatSeedreamNegativePrompt, resolveSeedreamSize } from '../../core/providers/image-seedream.ts';
 import { extractJsonFromText } from '../../core/providers/types.ts';
-import type { DesignSpec } from '../../core/types/index.ts';
+import { DesignSpecSchema, type DesignSpec } from '../../core/types/index.ts';
 import { timingSafeTokenEqual } from '../../server/security/credentials.ts';
 
 const SAMPLE_RESTAURANT_SPEC: DesignSpec = {
   schemaVersion: '1.0',
   spatialConcept: '暖黄偏暗的社区街边川味小馆，红砖旧木与明档烟火气并存。',
+  architecturalForm: ['深木梁柱天花与拱形砖墙门洞', '后景暖光通道自然延伸'],
   architectureAndLayout: ['开放式明档备餐台居于视觉中景', '紧密而通畅的木桌就餐区'],
+  furnitureAndStaging: ['前景实木方桌与藤编餐椅', '铜锅明档与手工陶器陈列架'],
   materials: [
     { name: '红砖与深色旧木', finishAndLight: '哑光温润吸光', usage: '主墙与天花木构' },
   ],
@@ -31,6 +33,12 @@ const SAMPLE_RESTAURANT_SPEC: DesignSpec = {
     pricePolicy: 'none',
     peoplePresence: 'lively',
     signatureElements: ['铜锅蒸汽与开放明档'],
+  },
+  brandCopy: {
+    englishName: 'FENG TANGTANG',
+    slogan: '人间烟火川味小馆',
+    motif: '红砖铜锅',
+    wayfindingTerms: ['明档取餐', '堂食区'],
   },
   mustInclude: ['开放明档', '暖黄吊灯'],
   mustAvoid: ['整店白墙', '商场快餐感'],
@@ -114,7 +122,9 @@ test('composeDeterministicVisualPrompt respects reserved logo mode', () => {
     hasIpRef: false,
     hasLogoRef: false,
   });
-  assert.match(out.prompt, /预留给后期合成/);
+  assert.match(out.prompt, /保留干净构图位供后期合成/);
+  assert.match(out.prompt, /弧形肌理造型/);
+  assert.match(out.prompt, /建筑形体与纵深/);
   assert.match(out.negativePrompt, /伪造品牌文字/);
 });
 
@@ -180,4 +190,19 @@ test('prepareAnalysisImages packs >6 images into contact sheets and prepareRefer
   const meta = await sharp(ref.data).metadata();
   assert.equal(meta.hasAlpha, true);
   assert.ok((meta.width ?? 0) <= 1600);
+});
+
+test('DesignSpecSchema remains backward-compatible and Seedream negative prompt caps bloated lists', () => {
+  const legacySpec = DesignSpecSchema.parse({
+    spatialConcept: '旧版规格测试',
+    lighting: { mood: 'balanced' },
+    brandAndAtmosphere: {},
+  });
+  assert.deepEqual(legacySpec.architecturalForm, []);
+  assert.deepEqual(legacySpec.furnitureAndStaging, []);
+  assert.equal(legacySpec.brandCopy, undefined);
+
+  const longNeg = Array.from({ length: 20 }, (_, i) => `缺陷项${i + 1}`).join('，');
+  const capped = formatSeedreamNegativePrompt(longNeg, 10);
+  assert.equal(capped.split('，').length, 10);
 });

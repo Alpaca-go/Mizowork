@@ -102,14 +102,12 @@ export const registerGenerationRoutes: RouteRegistrar = (app, deps) => {
       }
     }
 
-    // Automatically align prompt language to target image model when not explicitly specified
-    let targetLanguage = parsed.targetLanguage;
-    if (!targetLanguage) {
-      const imgProfile =
-        (parsed.imageProfileId ? deps.db.getProfile(parsed.imageProfileId) : null) ??
-        deps.db.getDefaultProfile('image_generation');
-      targetLanguage = imgProfile?.protocol === 'openai-image' ? 'en' : 'zh';
-    }
+    // Automatically align prompt language & engine style to target image model
+    const imgProfile =
+      (parsed.imageProfileId ? deps.db.getProfile(parsed.imageProfileId) : null) ??
+      deps.db.getDefaultProfile('image_generation');
+    const targetLanguage = parsed.targetLanguage ?? (imgProfile?.protocol === 'openai-image' ? 'en' : 'zh');
+    const targetProtocol = imgProfile?.protocol;
 
     const result = await distillDirectorPrompt(
       {
@@ -127,6 +125,7 @@ export const registerGenerationRoutes: RouteRegistrar = (app, deps) => {
         extraInstruction: parsed.extraInstruction,
         atlasEntries,
         targetLanguage,
+        targetProtocol,
       },
       analysisProvider,
     );
@@ -151,6 +150,7 @@ export const registerGenerationRoutes: RouteRegistrar = (app, deps) => {
       finalPrompt: z.string().min(10),
       negativePrompt: z.string().default(''),
       spaceReferenceAssetId: z.string().nullable().optional(),
+      spaceReferenceAtlasImageId: z.string().nullable().optional(),
       ipAssetId: z.string().nullable().optional(),
       logoAssetId: z.string().nullable().optional(),
       atlasIds: z.array(z.string()).default([]),
@@ -169,13 +169,19 @@ export const registerGenerationRoutes: RouteRegistrar = (app, deps) => {
     const { provider, profile } = deps.getImageProvider(parsed.profileId);
 
     // Build explicit, ordered reference payload
-    const refSpecs: Array<{ assetId: string; role: 'space' | 'brand_ip' | 'brand_logo' }> = [];
-    if (parsed.ipAssetId) refSpecs.push({ assetId: parsed.ipAssetId, role: 'brand_ip' });
+    const refSpecs: Array<{
+      id: string;
+      source: 'project_asset' | 'atlas_image';
+      role: 'space' | 'brand_ip' | 'brand_logo';
+    }> = [];
+    if (parsed.ipAssetId) refSpecs.push({ id: parsed.ipAssetId, source: 'project_asset', role: 'brand_ip' });
     if (parsed.logoAssetId && parsed.logoMode === 'in_image') {
-      refSpecs.push({ assetId: parsed.logoAssetId, role: 'brand_logo' });
+      refSpecs.push({ id: parsed.logoAssetId, source: 'project_asset', role: 'brand_logo' });
     }
     if (parsed.spaceReferenceAssetId) {
-      refSpecs.push({ assetId: parsed.spaceReferenceAssetId, role: 'space' });
+      refSpecs.push({ id: parsed.spaceReferenceAssetId, source: 'project_asset', role: 'space' });
+    } else if (parsed.spaceReferenceAtlasImageId) {
+      refSpecs.push({ id: parsed.spaceReferenceAtlasImageId, source: 'atlas_image', role: 'space' });
     }
 
     const loadedRefs: Array<{
@@ -184,9 +190,33 @@ export const registerGenerationRoutes: RouteRegistrar = (app, deps) => {
       data: Buffer;
     }> = [];
     for (const [idx, item] of refSpecs.entries()) {
-      const asset = deps.db.getAsset(item.assetId);
+      if (item.source === 'atlas_image') {
+        const img = deps.db.getAtlasImage(item.id);
+        if (!img) {
+          return c.json({ error: 'REFERENCE_ASSET_NOT_FOUND', message: `图集参考图不存在：${item.id}` }, 400);
+        }
+        const rawData = await deps.storage.readAtlasFile(img.atlasId, img.relativePath);
+        const preparedRef = await prepareReferenceImageForModel(rawData, img.mimeType, item.role).catch(() => ({
+          data: rawData,
+          mimeType: img.mimeType,
+        }));
+        loadedRefs.push({
+          meta: {
+            assetId: img.id,
+            source: 'atlas_image',
+            role: item.role,
+            originalName: img.originalName,
+            sha256: img.sha256,
+            order: idx,
+          },
+          mimeType: preparedRef.mimeType,
+          data: preparedRef.data,
+        });
+        continue;
+      }
+      const asset = deps.db.getAsset(item.id);
       if (!asset || asset.projectId !== projectId) {
-        return c.json({ error: 'REFERENCE_ASSET_NOT_FOUND', message: `参考资产不存在：${item.assetId}` }, 400);
+        return c.json({ error: 'REFERENCE_ASSET_NOT_FOUND', message: `参考资产不存在：${item.id}` }, 400);
       }
       const rawData = await deps.storage.readProjectFile(projectId, asset.relativePath);
       const preparedRef = await prepareReferenceImageForModel(rawData, asset.mimeType, item.role).catch(() => ({
@@ -196,6 +226,7 @@ export const registerGenerationRoutes: RouteRegistrar = (app, deps) => {
       loadedRefs.push({
         meta: {
           assetId: asset.id,
+          source: 'project_asset',
           role: item.role,
           originalName: asset.originalName,
           sha256: asset.sha256,

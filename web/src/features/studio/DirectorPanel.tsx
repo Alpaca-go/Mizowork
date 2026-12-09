@@ -7,8 +7,14 @@ import {
   type AssetRecord,
   type AtlasItemRecord,
   type LogoMode,
+  type ModelProfileRecord,
   type PricePolicy,
 } from '@core/types/index';
+
+export interface SpaceRefOption {
+  key: string; // 'asset:<id>' | 'atlas:<id>'
+  label: string;
+}
 
 export interface DirectorControlsState {
   sceneType: string;
@@ -17,10 +23,11 @@ export interface DirectorControlsState {
   logoMode: LogoMode;
   pricePolicy: PricePolicy;
   useSpaceRef: boolean;
-  selectedSpaceRefId: string;
+  selectedSpaceRefKey: string;
   useIpRef: boolean;
   useLogoRef: boolean;
   selectedAtlasIds: string[];
+  selectedImageProfileId: string;
   extraInstruction: string;
   finalPrompt: string;
   negativePrompt: string;
@@ -32,8 +39,9 @@ export function DirectorPanel({
   hasActiveSpec,
   logoAsset,
   ipAsset,
-  spaceRefAssets,
+  spaceRefOptions,
   atlasItems,
+  imageProfiles,
   busy,
   onChange,
   onDistill,
@@ -44,8 +52,9 @@ export function DirectorPanel({
   hasActiveSpec: boolean;
   logoAsset: AssetRecord | null;
   ipAsset: AssetRecord | null;
-  spaceRefAssets: AssetRecord[];
+  spaceRefOptions: SpaceRefOption[];
   atlasItems: AtlasItemRecord[];
+  imageProfiles: ModelProfileRecord[];
   busy: boolean;
   onChange: (patch: Partial<DirectorControlsState>) => void;
   onDistill: (useLlm: boolean) => Promise<void>;
@@ -57,7 +66,7 @@ export function DirectorPanel({
 
   const filteredAtlas = atlasQuery.trim()
     ? atlasItems.filter((item) =>
-        [item.title, item.industry, item.likes, ...item.styleTags]
+        [item.title, item.industry, item.likes, item.preconditions, ...item.styleTags]
           .join(' ')
           .toLowerCase()
           .includes(atlasQuery.trim().toLowerCase()),
@@ -79,6 +88,23 @@ export function DirectorPanel({
 
   return (
     <aside className="mz-director-pane">
+      {imageProfiles.length > 0 && (
+        <label className="mz-label">
+          本轮生图模型（一键蒸馏将自动适配该引擎语感）
+          <select
+            className="mz-select"
+            value={state.selectedImageProfileId}
+            onChange={(e) => onChange({ selectedImageProfileId: e.target.value })}
+          >
+            {imageProfiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.modelId}){p.isDefault ? ' · 默认' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       <div className="mz-grid-2">
         <label className="mz-label">
           空间场景
@@ -136,6 +162,29 @@ export function DirectorPanel({
         </label>
       </div>
 
+      {logoAsset && state.logoMode !== 'in_image' && (
+        <div
+          className="mz-section"
+          style={{
+            background: 'var(--accent-soft)',
+            borderColor: '#dec3b7',
+            padding: 8,
+            gap: 6,
+            fontSize: 12,
+          }}
+        >
+          <span>已上传品牌 Logo，但当前策略未开启「图内呈现」，Logo 暂不会发给生图模型。</span>
+          <button
+            type="button"
+            className="mz-btn mz-btn--sm mz-btn--primary"
+            style={{ alignSelf: 'flex-start' }}
+            onClick={() => onChange({ logoMode: 'in_image', useLogoRef: true })}
+          >
+            切为图内呈现并启用 Logo 参考
+          </button>
+        </div>
+      )}
+
       <label className="mz-label">
         价格显示纪律
         <select
@@ -179,21 +228,23 @@ export function DirectorPanel({
         <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
           <input
             type="checkbox"
-            disabled={spaceRefAssets.length === 0}
-            checked={Boolean(state.useSpaceRef && spaceRefAssets.length > 0)}
+            disabled={spaceRefOptions.length === 0}
+            checked={Boolean(state.useSpaceRef && spaceRefOptions.length > 0)}
             onChange={(e) => onChange({ useSpaceRef: e.target.checked })}
           />
-          <span>空间氛围参考 {spaceRefAssets.length === 0 ? '（左侧未上传）' : ''}</span>
+          <span>
+            空间氛围参考图 {spaceRefOptions.length === 0 ? '（左侧或图集暂无图片）' : `（可选 ${spaceRefOptions.length} 张）`}
+          </span>
         </label>
-        {state.useSpaceRef && spaceRefAssets.length > 1 && (
+        {state.useSpaceRef && spaceRefOptions.length > 0 && (
           <select
             className="mz-select"
-            value={state.selectedSpaceRefId}
-            onChange={(e) => onChange({ selectedSpaceRefId: e.target.value })}
+            value={state.selectedSpaceRefKey}
+            onChange={(e) => onChange({ selectedSpaceRefKey: e.target.value })}
           >
-            {spaceRefAssets.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.originalName}
+            {spaceRefOptions.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
               </option>
             ))}
           </select>
@@ -235,7 +286,7 @@ export function DirectorPanel({
         本轮补充想法（可选）
         <input
           className="mz-input"
-          placeholder="例如：加大明档蒸汽感、前景放一张圆桌"
+          placeholder="例如：前景加弧形布艺沙发、材质更温润、带走廊拱门纵深"
           value={state.extraInstruction}
           onChange={(e) => onChange({ extraInstruction: e.target.value })}
         />
@@ -272,7 +323,7 @@ export function DirectorPanel({
       </label>
 
       <label className="mz-label">
-        避免项
+        避免项（建议保持 6~10 个精准缺陷词）
         <textarea
           className="mz-textarea"
           rows={2}
@@ -297,7 +348,7 @@ export function DirectorPanel({
           <input
             className="mz-input"
             style={{ flex: 1 }}
-            placeholder="一句话微调（如：光线再暖暗一点、减少文字）"
+            placeholder="一句话微调（如：光线再暖一点、增加拱门与花艺装置）"
             value={refinementText}
             onChange={(e) => setRefinementText(e.target.value)}
           />

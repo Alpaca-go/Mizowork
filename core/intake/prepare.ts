@@ -94,10 +94,10 @@ export async function prepareAnalysisImages(
 
   const rest = images.slice(4);
   const sheets: Array<{ mimeType: string; data: Buffer; label: string }> = [];
-  const tileSize = 640;
-  const gap = 16;
+  const tileSize = 960;
+  const gap = 20;
 
-  for (let offset = 0; offset < rest.length && sheets.length < 4; offset += 4) {
+  for (let offset = 0; offset < rest.length && sheets.length < 6; offset += 4) {
     const batch = rest.slice(offset, offset + 4);
     const cols = batch.length === 1 ? 1 : 2;
     const rows = batch.length <= 2 ? 1 : 2;
@@ -108,8 +108,9 @@ export async function prepareAnalysisImages(
       batch.map(async (item, idx) => {
         const resized = await sharp(item.buffer)
           .rotate()
-          .resize({ width: tileSize, height: tileSize, fit: 'inside', withoutEnlargement: false })
-          .jpeg({ quality: 85 })
+          .resize({ width: tileSize, height: tileSize, fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: { r: 255, g: 255, b: 255 } })
+          .jpeg({ quality: 88 })
           .toBuffer();
         const col = idx % cols;
         const row = Math.floor(idx / cols);
@@ -130,7 +131,7 @@ export async function prepareAnalysisImages(
       },
     })
       .composite(composites)
-      .jpeg({ quality: 86 })
+      .jpeg({ quality: 88 })
       .toBuffer();
 
     sheets.push({

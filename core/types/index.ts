@@ -42,10 +42,20 @@ export const ProjectFactsSchema = z.object({
 });
 export type ProjectFacts = z.infer<typeof ProjectFactsSchema>;
 
+export const BrandCopySchema = z.object({
+  englishName: z.string().default(''),
+  slogan: z.string().default(''),
+  motif: z.string().default(''),
+  wayfindingTerms: z.array(z.string()).default([]),
+});
+export type BrandCopy = z.infer<typeof BrandCopySchema>;
+
 export const DesignSpecSchema = z.object({
   schemaVersion: z.literal('1.0').default('1.0'),
   spatialConcept: z.string().min(1),
+  architecturalForm: z.array(z.string().min(1)).default([]),
   architectureAndLayout: z.array(z.string().min(1)).default([]),
+  furnitureAndStaging: z.array(z.string().min(1)).default([]),
   materials: z
     .array(
       z.object({
@@ -76,6 +86,7 @@ export const DesignSpecSchema = z.object({
     peoplePresence: z.enum(['none', 'subtle', 'lively']).default('subtle'),
     signatureElements: z.array(z.string()).default([]),
   }),
+  brandCopy: BrandCopySchema.optional(),
   mustInclude: z.array(z.string()).default([]),
   mustAvoid: z.array(z.string()).default([]),
 });
@@ -101,6 +112,7 @@ export type DirectionCard = z.infer<typeof DirectionCardSchema>;
 
 export const MaterialAnalysisOutputSchema = z.object({
   brandSummary: z.string().min(1),
+  brandCopy: BrandCopySchema.optional(),
   diagnosis: z.array(DiagnosisItemSchema).default([]),
   constraints: z.array(DiagnosisItemSchema).default([]),
   directions: z.array(DirectionCardSchema).min(1).max(3),
@@ -163,6 +175,7 @@ export interface DesignSpecRecord {
 
 export interface GenerationReferenceRecord {
   assetId: string;
+  source?: 'project_asset' | 'atlas_image';
   role: 'space' | 'brand_ip' | 'brand_logo';
   originalName: string;
   sha256: string;

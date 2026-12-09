@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AtlasItemRecord, GenerationRecord, RejectReasonCode } from '@core/types/index';
+import type { AtlasItemRecord, GenerationRecord, ModelProfileRecord, RejectReasonCode } from '@core/types/index';
 import { api, type ProjectBundle } from '../../api/client';
 import { AcceptanceBar } from './AcceptanceBar';
 import { CanvasViewer } from './CanvasViewer';
-import { DirectorPanel, type DirectorControlsState } from './DirectorPanel';
+import { DirectorPanel, type DirectorControlsState, type SpaceRefOption } from './DirectorPanel';
 
 export function StudioStage({
   bundle,
   atlasItems,
+  imageProfiles,
   busy,
   onRunTask,
   onAtlasChanged,
 }: {
   bundle: ProjectBundle;
   atlasItems: AtlasItemRecord[];
+  imageProfiles: ModelProfileRecord[];
   busy: boolean;
   onRunTask: (label: string, fn: () => Promise<void>) => Promise<void>;
   onAtlasChanged: () => Promise<void>;
@@ -24,6 +26,25 @@ export function StudioStage({
   const ipAsset = assets.find((a) => a.role === 'brand_ip') ?? null;
   const spaceRefAssets = assets.filter((a) => a.role === 'space_reference' && a.mimeType.startsWith('image/'));
 
+  const spaceRefOptions: SpaceRefOption[] = [
+    ...spaceRefAssets.map((a) => ({
+      key: `asset:${a.id}`,
+      label: `[项目参考] ${a.originalName}`,
+    })),
+    ...atlasItems.flatMap((item) =>
+      item.images.map((img) => ({
+        key: `atlas:${img.id}`,
+        label: `[${item.kind === 'accepted_case' ? '已验收案例' : '参考图集'}] ${item.title} · ${img.originalName}`,
+      })),
+    ),
+  ];
+
+  const defaultImgProfileId =
+    imageProfiles.find((p) => p.isDefault && p.hasApiKey)?.id ??
+    imageProfiles.find((p) => p.hasApiKey)?.id ??
+    imageProfiles[0]?.id ??
+    '';
+
   const [controls, setControls] = useState<DirectorControlsState>(() => ({
     sceneType: 'reception',
     shotType: 'three_quarter_wide',
@@ -31,10 +52,11 @@ export function StudioStage({
     logoMode: logoAsset ? 'in_image' : 'reserved',
     pricePolicy: 'none',
     useSpaceRef: spaceRefAssets.length > 0,
-    selectedSpaceRefId: spaceRefAssets[0]?.id ?? '',
+    selectedSpaceRefKey: spaceRefAssets[0] ? `asset:${spaceRefAssets[0].id}` : spaceRefOptions[0]?.key ?? '',
     useIpRef: Boolean(ipAsset),
     useLogoRef: Boolean(logoAsset),
     selectedAtlasIds: [],
+    selectedImageProfileId: defaultImgProfileId,
     extraInstruction: '',
     finalPrompt: '',
     negativePrompt: '',
@@ -50,6 +72,8 @@ export function StudioStage({
     const nextLogo = logoAsset?.id ?? '';
     const nextIp = ipAsset?.id ?? '';
     const nextSpace = spaceRefAssets[0]?.id ?? '';
+    const firstOptKey = spaceRefAssets[0] ? `asset:${spaceRefAssets[0].id}` : spaceRefOptions[0]?.key ?? '';
+
     setControls((cur) => {
       const patch: Partial<DirectorControlsState> = {};
       if (!prevAssetIds.current.logo && nextLogo) {
@@ -61,23 +85,42 @@ export function StudioStage({
       }
       if (!prevAssetIds.current.space && nextSpace) {
         patch.useSpaceRef = true;
-        patch.selectedSpaceRefId = nextSpace;
-      } else if (cur.selectedSpaceRefId && !spaceRefAssets.some((a) => a.id === cur.selectedSpaceRefId)) {
-        patch.selectedSpaceRefId = nextSpace;
+        patch.selectedSpaceRefKey = `asset:${nextSpace}`;
+      } else if (cur.selectedSpaceRefKey && !spaceRefOptions.some((o) => o.key === cur.selectedSpaceRefKey)) {
+        patch.selectedSpaceRefKey = firstOptKey;
+      } else if (!cur.selectedSpaceRefKey && firstOptKey) {
+        patch.selectedSpaceRefKey = firstOptKey;
       }
       return Object.keys(patch).length > 0 ? { ...cur, ...patch } : cur;
     });
     prevAssetIds.current = { logo: nextLogo, ip: nextIp, space: nextSpace };
-  }, [logoAsset?.id, ipAsset?.id, spaceRefAssets.map((a) => a.id).join(',')]);
+  }, [logoAsset?.id, ipAsset?.id, spaceRefOptions.map((o) => o.key).join(',')]);
+
+  useEffect(() => {
+    if (
+      defaultImgProfileId &&
+      (!controls.selectedImageProfileId ||
+        !imageProfiles.some((p) => p.id === controls.selectedImageProfileId))
+    ) {
+      setControls((cur) => ({ ...cur, selectedImageProfileId: defaultImgProfileId }));
+    }
+  }, [defaultImgProfileId, imageProfiles, controls.selectedImageProfileId]);
 
   const succeededGens = generations.filter((g) => g.status === 'succeeded' && g.outputPath);
   const currentGen = generations.find((g) => g.id === selectedGenId) ?? generations[0] ?? null;
   const compareGen = compareGenId ? succeededGens.find((g) => g.id === compareGenId) ?? null : null;
 
-  const activeSpaceRefId =
-    controls.useSpaceRef && spaceRefAssets.length > 0
-      ? (spaceRefAssets.find((a) => a.id === controls.selectedSpaceRefId)?.id ?? spaceRefAssets[0]!.id)
+  const activeSpaceOpt =
+    controls.useSpaceRef && spaceRefOptions.length > 0
+      ? (spaceRefOptions.find((o) => o.key === controls.selectedSpaceRefKey) ?? spaceRefOptions[0]!)
       : null;
+
+  const spaceReferenceAssetId = activeSpaceOpt?.key.startsWith('asset:')
+    ? activeSpaceOpt.key.slice('asset:'.length)
+    : null;
+  const spaceReferenceAtlasImageId = activeSpaceOpt?.key.startsWith('atlas:')
+    ? activeSpaceOpt.key.slice('atlas:'.length)
+    : null;
 
   function patchControls(patch: Partial<DirectorControlsState>) {
     setControls((cur) => ({ ...cur, ...patch }));
@@ -106,11 +149,12 @@ export function StudioStage({
         aspectRatio: controls.aspectRatio,
         logoMode: controls.logoMode,
         pricePolicy: controls.pricePolicy,
-        hasSpaceRef: Boolean(activeSpaceRefId),
+        hasSpaceRef: Boolean(activeSpaceOpt),
         hasIpRef: Boolean(controls.useIpRef && ipAsset),
         hasLogoRef: Boolean(controls.useLogoRef && logoAsset && controls.logoMode === 'in_image'),
         extraInstruction: controls.extraInstruction,
         atlasIds: controls.selectedAtlasIds,
+        imageProfileId: controls.selectedImageProfileId || undefined,
         useLlm,
       });
       setDirectorPrompt(res.prompt);
@@ -132,7 +176,7 @@ export function StudioStage({
         aspectRatio: controls.aspectRatio,
         logoMode: controls.logoMode,
         pricePolicy: controls.pricePolicy,
-        hasSpaceRef: Boolean(activeSpaceRefId),
+        hasSpaceRef: Boolean(activeSpaceOpt),
         hasIpRef: Boolean(controls.useIpRef && ipAsset),
         hasLogoRef: Boolean(controls.useLogoRef && logoAsset && controls.logoMode === 'in_image'),
         currentPrompt: controls.finalPrompt,
@@ -161,10 +205,12 @@ export function StudioStage({
         directorPrompt: directorPrompt || controls.finalPrompt,
         finalPrompt: controls.finalPrompt,
         negativePrompt: controls.negativePrompt,
-        spaceReferenceAssetId: activeSpaceRefId,
+        spaceReferenceAssetId,
+        spaceReferenceAtlasImageId,
         ipAssetId: controls.useIpRef && ipAsset ? ipAsset.id : null,
         logoAssetId: controls.useLogoRef && logoAsset && controls.logoMode === 'in_image' ? logoAsset.id : null,
         atlasIds: controls.selectedAtlasIds,
+        profileId: controls.selectedImageProfileId || undefined,
       });
       setSelectedGenId(generation.id);
       patchControls({ warnings });
@@ -225,8 +271,9 @@ export function StudioStage({
         hasActiveSpec={Boolean(activeSpec)}
         logoAsset={logoAsset}
         ipAsset={ipAsset}
-        spaceRefAssets={spaceRefAssets}
+        spaceRefOptions={spaceRefOptions}
         atlasItems={atlasItems}
+        imageProfiles={imageProfiles}
         busy={busy}
         onChange={patchControls}
         onDistill={handleDistill}

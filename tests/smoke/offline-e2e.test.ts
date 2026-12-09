@@ -315,6 +315,42 @@ test('Offline E2E Smoke: project -> assets -> multi-direction analysis -> revers
     assert.equal(items[0]!.kind, 'accepted_case');
     assert.equal(items[0]!.images.length, 1);
 
+    const atlasImageId = items[0]!.images[0]!.id;
+
+    // 8b. Use Atlas image directly for Entry B reverse-direction and space_reference generation
+    const revFromAtlas = await ctx.app.request(
+      `http://127.0.0.1/api/projects/${project.id}/reverse-direction`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ atlasImageIds: [atlasImageId], userNote: '复现已验收案例质感' }),
+      },
+    );
+    assert.equal(revFromAtlas.status, 200);
+
+    const genFromAtlas = await ctx.app.request(`http://127.0.0.1/api/projects/${project.id}/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        specId: spec.id,
+        sceneType: 'reception',
+        shotType: 'three_quarter_wide',
+        aspectRatio: '16:9',
+        logoMode: 'reserved',
+        pricePolicy: 'none',
+        directorPrompt: distilled.prompt,
+        finalPrompt: distilled.prompt,
+        negativePrompt: distilled.negativePrompt,
+        spaceReferenceAtlasImageId: atlasImageId,
+      }),
+    });
+    assert.equal(genFromAtlas.status, 201);
+    const atlasGenData = (await genFromAtlas.json()) as {
+      generation: { route: string; references: Array<{ source?: string; role: string }> };
+    };
+    assert.equal(atlasGenData.generation.route, 'space_reference');
+    assert.equal(atlasGenData.generation.references[0]?.source, 'atlas_image');
+
     // Delete single atlas image works
     const delAtlasImg = await ctx.app.request(
       `http://127.0.0.1/api/atlas/${items[0]!.id}/images/${items[0]!.images[0]!.id}`,

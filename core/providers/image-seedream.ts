@@ -39,6 +39,19 @@ export function resolveSeedreamSize(aspectRatio: string, resolution: '2K' | '1K'
   return SEEDREAM_SIZES[aspectRatio] ?? '2816x1584';
 }
 
+export function formatSeedreamNegativePrompt(negativePrompt?: string, maxItems = 10): string {
+  if (!negativePrompt?.trim()) return '';
+  const items = [
+    ...new Set(
+      negativePrompt
+        .split(/[，,、;\n]+/u)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, maxItems);
+  return items.join('，');
+}
+
 export function createSeedreamImageProvider(config: SeedreamImageConfig): ImageProvider {
   const fetchFn = config.fetchImpl ?? fetch;
   const endpoint = `${config.baseUrl.replace(/\/+$/u, '')}/images/generations`;
@@ -58,8 +71,9 @@ export function createSeedreamImageProvider(config: SeedreamImageConfig): ImageP
       signal,
     }) {
       const started = performance.now();
-      const combinedPrompt = negativePrompt?.trim()
-        ? `${prompt.trim()}\n\n避免：${negativePrompt.trim()}`
+      const conciseNegative = formatSeedreamNegativePrompt(negativePrompt, 10);
+      const combinedPrompt = conciseNegative
+        ? `${prompt.trim()}\n\n避免：${conciseNegative}`
         : prompt.trim();
 
       const body: Record<string, unknown> = {

@@ -220,6 +220,7 @@ export function App() {
                     <DirectionStage
                       key={bundle.project.id}
                       bundle={bundle}
+                      atlasItems={atlasItems}
                       busy={Boolean(busyLabel)}
                       onRunTask={runTask}
                       onEnterStudio={() => setStageTab('studio')}
@@ -229,6 +230,7 @@ export function App() {
                       key={bundle.project.id}
                       bundle={bundle}
                       atlasItems={atlasItems}
+                      imageProfiles={profiles.filter((p) => p.purpose === 'image_generation' && p.isEnabled)}
                       busy={Boolean(busyLabel)}
                       onRunTask={runTask}
                       onAtlasChanged={refreshAtlas}
